@@ -1,8 +1,9 @@
 const fs = require('fs');
 const path = require('path');
+const recoveryPage = require('../lib/recovery-page');
 const { cardTags, cardUrl, trackCard } = require('../lib/og-cards');
-const { representation } = require('../lib/agent-http');
-const { AGENT_DIRECTIVE_MARKDOWN, withMarkdownDirective } = require('../lib/agent-directive');
+const { representation, pageError } = require('../lib/agent-http');
+const { withMarkdownDirective } = require('../lib/agent-directive');
 const { documentMarkdown } = require('../lib/html-markdown');
 
 const ORIGIN = 'https://aiengineeringfromscratch.com';
@@ -256,10 +257,6 @@ function certificationFallback(entry, trackId) {
   ].filter(Boolean).join('\n');
 }
 
-function errorPage(title, message) {
-  return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="robots" content="noindex"><title>${escapeHtml(title)} - AI Engineering from Scratch</title></head><body><main><h1>${escapeHtml(title)}</h1><p>${escapeHtml(message)}</p><nav aria-label="Recovery links"><ul><li><a href="/certifications.html">Certification paths</a></li><li><a href="/catalog.html">Course catalog</a></li><li><a href="/sitemap.xml">Sitemap</a></li><li><a href="/llms.txt">Agent curriculum index</a></li></ul></nav></main></body></html>`;
-}
-
 function send(res, method, status, body, cacheControl, type = 'text/html') {
   const payload = String(body || '');
   res.statusCode = status;
@@ -268,6 +265,10 @@ function send(res, method, status, body, cacheControl, type = 'text/html') {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Content-Length', String(Buffer.byteLength(payload)));
   res.end(method === 'HEAD' ? '' : payload);
+}
+
+function sendError(req, res, status, code, title, detail) {
+  pageError(req, res, { status, code, title, detail, html: recoveryPage(title, detail, { certification: true }), type: markdownSuffix(req) ? 'text/markdown' : undefined });
 }
 
 function sendRedirect(res, method, trackId, suffix) {
@@ -283,7 +284,7 @@ function createHandler(options) {
     const method = String(req.method || 'GET').toUpperCase();
     if (method !== 'GET' && method !== 'HEAD') {
       res.setHeader('Allow', 'GET, HEAD');
-      send(res, method, 405, errorPage('Method not allowed', 'Use GET or HEAD for certification pages.'), 'no-store');
+      sendError(req, res, 405, 'method_not_allowed', 'Method not allowed', 'Use GET or HEAD for certification pages.');
       return;
     }
 
@@ -293,8 +294,7 @@ function createHandler(options) {
     res.setHeader('Vary', 'Accept, Accept-Encoding');
     if (suffix) res.setHeader('X-Robots-Tag', 'noindex');
     const notFound = function (message) {
-      if (suffix) send(res, method, 404, `# Certification track not found\n\n${AGENT_DIRECTIVE_MARKDOWN}\n\n${message}\n`, 'no-store', 'text/markdown');
-      else send(res, method, 404, errorPage('Certification track not found', message), 'no-store');
+      sendError(req, res, 404, 'resource_not_found', 'Certification track not found', message);
     };
     if (!validTrackId(requestedId)) {
       notFound('This track ID does not exist. Use the certification index, sitemap, or course catalog to continue.');
@@ -327,7 +327,7 @@ function createHandler(options) {
       }
       send(res, method, 200, html, 'public, max-age=0, s-maxage=86400, must-revalidate');
     } catch (_) {
-      send(res, method, 500, errorPage('Certification page unavailable', 'The certification page could not be assembled. Continue from the certification index while this page is restored.'), 'no-store');
+      sendError(req, res, 500, 'content_unavailable', 'Certification page unavailable', 'The certification page could not be assembled. Continue from the certification index while this page is restored.');
     }
   };
 }

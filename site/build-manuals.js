@@ -292,6 +292,7 @@ function measuredEvidence(doc, manual) {
     let rel = null;
     if (/\breward\b/.test(block.text) && has('capture/gpu/summary/miles-gb10.json')) rel = 'capture/gpu/summary/miles-gb10.json';
     else if (l4 && !gb10 && !mac && /\bhot\b|throttl/i.test(context) && has('capture/gpu/summary/l4-throttled.json')) rel = 'capture/gpu/summary/l4-throttled.json';
+    else if (l4 && !gb10 && !mac && /^\*\*We measured\*\*[^.]*\bSGLang 0\.5\.22\b/.test(block.text) && has('capture/gpu/summary/v0.5.22/l4.json')) rel = 'capture/gpu/summary/v0.5.22/l4.json';
     else if (l4 && !gb10 && !mac) rel = has('capture/gpu/summary/l4.json') ? 'capture/gpu/summary/l4.json' : null;
     else if (gb10 && !l4 && !mac) {
       if (/Miles/.test(context) && has('capture/gpu/summary/miles-gb10.json')) rel = 'capture/gpu/summary/miles-gb10.json';
@@ -1027,7 +1028,7 @@ function writeLlms(ready, siteDir) {
   return true;
 }
 
-const INDEX_LEDE = 'Each manual explains one subject at one exact version, from its purpose to each request and response. The examples come from recorded runs of a working system, and each rule links to the specification text that it comes from.';
+const INDEX_LEDE = 'Trace a request through a specific version of a system. Follow the diagrams, inspect recorded runs and reproduce them on your machine.';
 const INDEX_GIVES = [
   ['Read', 'The web edition, with figures that play as you scroll.'],
   ['Keep', 'A PDF of the same text, attached to every release of the course.'],
@@ -1044,6 +1045,7 @@ function manualCard(manual) {
 
 function indexPage(listed) {
   const gives = INDEX_GIVES.map(([label, text]) => `<li><span class="m-kicker">${label}</span><p>${text}</p></li>`).join('');
+  const shortcuts = listed.length ? `<nav class="m-index-shortcuts" aria-label="Read a manual">${listed.map(manual => `<a href="${pageName(manual.id)}">${escapeHtml(manual.title)}</a>`).join('')}</nav>` : '';
   const body = listed.length ? `<div class="m-index-grid">${listed.map(manualCard).join('')}</div>` : '<p class="m-index-empty">No manual is published yet.</p>';
   const ready = listed.filter(manual => manual.status === 'ready');
   const url = `${SITE_ORIGIN}/manuals`;
@@ -1059,7 +1061,7 @@ function indexPage(listed) {
     canonical: `${SITE_ORIGIN}/manuals.html`,
     noindex: !listed.some(manual => manual.status === 'ready'),
     card: 'page/manuals',
-    main: `<main id="main" class="m-web"><div class="manual m-index"><section class="m-index-hero">${ditherHtml('manuals', 'Manuals', true)}<div class="m-index-intro"><div class="m-kicker m-cover-kicker">AI Engineering from Scratch</div><h1 class="m-index-title">Manuals</h1><p class="m-index-lede">${INDEX_LEDE}</p></div><ul class="m-index-gives">${gives}</ul></section>${body}</div></main>`,
+    main: `<main id="main" class="m-web"><div class="manual m-index"><section class="m-index-hero">${ditherHtml('manuals', 'Manuals', true)}<div class="m-index-intro"><div class="m-kicker m-cover-kicker">AI Engineering from Scratch</div><h1 class="m-index-title">Manuals</h1><p class="m-index-lede">${INDEX_LEDE}</p>${shortcuts}</div><ul class="m-index-gives">${gives}</ul></section>${body}</div></main>`,
   });
 }
 

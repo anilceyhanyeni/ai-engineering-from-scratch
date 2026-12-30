@@ -19,6 +19,7 @@ const { phaseHubPath, phaseLabel, glossaryLookupKey, lessonCleanPath } = require
 const { writeHubs } = require('./build-hubs.js');
 const { lessonDates, pathDates, headingDates } = require('./build-dates.js');
 const { courseFacts, syncFacts } = require('./course-facts.js');
+const { syncHomeProof } = require('./home-proof.js');
 const { writeLandscape } = require('./build-landscape.js');
 const { writeCheatsheets, loadTopics, coverage } = require('./build-cheatsheets.js');
 const { writePractice } = require('./build-practice.js');
@@ -26,6 +27,7 @@ const { writePlayground } = require('./build-playground.js');
 const { writeLessonCode } = require('./build-lessons.js');
 const { writeInterviews } = require('./build-interviews.js');
 const { writeCompare } = require('./build-compare.js');
+const { writeCredits, syncMenuTotal } = require('./build-credits.js');
 const { lessonNumber } = require('./catalog.js');
 
 const REPO_ROOT = path.resolve(__dirname, '..');
@@ -938,6 +940,17 @@ function buildSeoManifests(phases, certifications, learningPaths = []) {
     certificationEntryByPath.set(entry.path, entry);
   }
   const certificationRouteAssigned = new Set();
+  for (const program of programsById.values()) {
+    const route = (Array.isArray(program.sharedLessons) ? program.sharedLessons : [])
+      .map(lessonPath => certificationEntryByPath.get(lessonPath))
+      .filter(entry => entry && entry.context.programId === program.id);
+    for (let index = 0; index < route.length; index++) {
+      const entry = route[index];
+      entry.previous = lessonLink(route[index - 1]);
+      entry.next = lessonLink(route[index + 1]);
+      certificationRouteAssigned.add(entry.path);
+    }
+  }
   for (const track of certifications.tracks || []) {
     const route = (track.lessons || [])
       .map(ref => certificationEntryByPath.get(ref && ref.path))
@@ -1118,11 +1131,12 @@ function renderCatalogDiscovery(phases, lessonManifest) {
   return rows.join('\n');
 }
 
-function renderCertificationTrackDiscovery(track, certificationManifest) {
+function renderCertificationTrackDiscovery(track, certificationManifest, hasSharedRoute) {
   const seo = certificationManifest.tracks[track.id];
   if (!seo) return '';
+  const trackQuery = hasSharedRoute ? '&track=' + encodeURIComponent(track.id) : '';
   const links = seo.lessons.map(lesson =>
-    `                <li><a href="${htmlEscape(lessonHref(lesson.path))}">${htmlEscape(lesson.title)}</a></li>`
+    `                <li><a href="${htmlEscape(lessonHref(lesson.path) + trackQuery)}">${htmlEscape(lesson.title)}</a></li>`
   ).join('\n');
   return `            <article class="cert-track-card" data-generated-discovery="certification">\n` +
     `              <h3><a href="${htmlEscape(certificationHref(track.id))}">${htmlEscape(seo.title)}</a></h3>\n` +
@@ -1135,27 +1149,46 @@ function renderCertificationProgramLinks(program) {
   const label = program.shortName || program.name;
   const links = [];
   if (program.learnerGuidePath) {
-    links.push(`<a class="cert-action secondary" href="${htmlEscape(GITHUB_BLOB_BASE + program.learnerGuidePath)}" target="_blank" rel="noopener" aria-label="${htmlEscape(`Learn ${label} with an AI tutor on GitHub, opens in a new tab`)}">Learn with an AI tutor on GitHub</a>`);
+    const action = program.status === 'planned' ? 'Read the onboarding guide' : 'Study with a GitHub tutor';
+    const accessLabel = `${action} for ${label} (opens in a new tab)`;
+    links.push(`<a class="cert-action secondary" href="${htmlEscape(GITHUB_BLOB_BASE + program.learnerGuidePath)}" target="_blank" rel="noopener" aria-label="${htmlEscape(accessLabel)}">${action}</a>`);
   }
   if (program.tutorSkillPath) {
-    links.push(`<a class="cert-action secondary" href="${htmlEscape(GITHUB_BLOB_BASE + program.tutorSkillPath)}" target="_blank" rel="noopener" aria-label="${htmlEscape(`Read the ${label} tutor skill on GitHub, opens in a new tab`)}">Read the tutor skill</a>`);
+    links.push(`<a class="cert-action secondary" href="${htmlEscape(GITHUB_BLOB_BASE + program.tutorSkillPath)}" target="_blank" rel="noopener" aria-label="${htmlEscape(`Read the tutor skill for ${label} on GitHub (opens in a new tab)`)}">Read the tutor skill</a>`);
   }
   return links.length ? `          <div class="cert-track-hero-actions cert-program-actions">${links.join('')}</div>\n` : '';
 }
 
 function renderCertificationDiscovery(certifications, certificationManifest) {
   return (certifications.programs || []).map(program => {
+    const sharedLessons = Array.isArray(program.sharedLessons) ? program.sharedLessons : [];
     const cards = (certifications.tracks || [])
       .filter(track => track.programId === program.id)
-      .map(track => renderCertificationTrackDiscovery(track, certificationManifest))
+      .map(track => renderCertificationTrackDiscovery(track, certificationManifest, sharedLessons.length > 0))
       .filter(Boolean)
       .join('\n');
-    if (!cards) return '';
+    if (!cards && program.status !== 'planned') return '';
     const headingId = `certProgram-${program.id}`;
+    const sourceLinks = (program.status === 'planned' || Array.isArray(program.sharedLessons)) && Array.isArray(program.officialLinks)
+      ? program.officialLinks.filter(link => link && link.url).map(link =>
+        `<a href="${htmlEscape(link.url)}" target="_blank" rel="noopener">${htmlEscape(link.label || 'Official source')} ↗</a>`
+      ).join('')
+      : '';
+    const sources = program.accessNotice && sourceLinks
+      ? `          <aside class="cert-access-notice" aria-label="${htmlEscape((program.shortName || program.name || 'Certification') + ' official exam access')}"><div><strong>${htmlEscape(program.accessNoticeTitle || 'Official exam access')}</strong><p>${htmlEscape(program.accessNotice)}</p></div><div class="cert-source-links" aria-label="Official certification sources">${sourceLinks}</div></aside>\n`
+      : '';
+    const foundationPaths = program.sharedLessons || (program.status === 'planned' ? program.plannedLessons : null);
+    const foundations = Array.isArray(foundationPaths)
+      ? foundationPaths.map(lessonPath => (certifications.lessonsByPath || {})[lessonPath])
+        .filter(lesson => lesson && lesson.programId === program.id)
+        .map(lesson => `<li><a href="${htmlEscape(lessonHref(lesson.path))}">${htmlEscape(lesson.name)}</a></li>`).join('')
+      : '';
     return `        <section class="cert-container cert-section cert-program-section" data-generated-discovery="certification-program" aria-labelledby="${htmlEscape(headingId)}">\n` +
       `          <div class="cert-section-heading"><div><div class="cert-eyebrow">${htmlEscape(program.provider || 'Certification program')}</div><h2 id="${htmlEscape(headingId)}">${htmlEscape(program.name || program.id)}</h2></div><p>${htmlEscape(program.summary || '')}</p></div>\n` +
+      sources +
       renderCertificationProgramLinks(program) +
-      `          <div class="cert-track-grid">\n${cards}\n          </div>\n` +
+      (foundations ? `          <h3>Shared foundations</h3><ol>${foundations}</ol>\n` : '') +
+      (cards ? `          <div class="cert-track-grid">\n${cards}\n          </div>\n` : '') +
       `        </section>`;
   }).filter(Boolean).join('\n');
 }
@@ -1711,11 +1744,21 @@ function parseCertificationProgram(programDir) {
   return { program, tracks, lessonsByPath, assessmentsById };
 }
 
+function certificationCatalog({ programs, tracks, lessonsByPath }) {
+  const lessons = Object.entries(lessonsByPath).map(([path, lesson]) => {
+    const { programId, name, summary, keywords, type, languages } = lesson;
+    return [path, { path, programId, name, summary, keywords, type, languages }];
+  });
+  return { programs, tracks, lessonsByPath: Object.fromEntries(lessons) };
+}
+
 function writeCertificationData(certifications) {
   const output = `// Auto-generated by build.js from certifications/ — do not edit manually.\n` +
     `// Last built: ${new Date().toISOString()}\n\n` +
     `const CERTIFICATIONS = ${JSON.stringify(certifications, null, 2)};\n`;
   fs.writeFileSync(CERTIFICATION_OUTPUT_PATH, output, 'utf8');
+  const catalog = certificationCatalog(certifications);
+  fs.writeFileSync(path.join(__dirname, 'certification-catalog.js'), `const CERTIFICATIONS = ${JSON.stringify(catalog)};\n`);
   console.log(`   wrote certification-data.js (${certifications.tracks.length} tracks)`);
 }
 
@@ -2239,6 +2282,7 @@ function build() {
   writeBuildMeta();
   writeLangs();
   writeFigureManifest();
+  syncMenuTotal();
 
   const readme = fs.readFileSync(README_PATH, 'utf8');
   const roadmap = fs.readFileSync(ROADMAP_PATH, 'utf8');
@@ -2311,6 +2355,8 @@ function build() {
   hubs.interviewPages = interviews.pages;
   hubs.interviews = interviews;
   hubs.comparePages = comparisons.pages;
+  hubs.credits = writeCredits({ siteDir: __dirname }).page;
+  console.log(`   wrote the free credits page with ${hubs.credits.count} programs`);
   fs.writeFileSync(path.join(__dirname, 'lesson-terms.json'), JSON.stringify({ lessons: hubs.lessonTerms, interviews: interviews.map.lessons, comparisons: comparisons.map.lessons }) + '\n', 'utf8');
   console.log(`   wrote ${interviews.questions.length} interview questions and ${interviews.scenarios.length} scenarios`);
   const glossaryPage = path.join(__dirname, 'glossary.html');
@@ -2364,10 +2410,15 @@ const ARTIFACTS = ${JSON.stringify(artifacts, null, 2)};
     phases: phases.length,
     updated: Object.values(seoManifests.lessonManifest.lessons).map(entry => entry.dateModified || '').sort().pop() || '',
   });
-  syncCourseFacts(facts);
+  syncCourseFacts({
+    ...facts,
+    'glossary-terms': String(glossaryTerms.length),
+    'glossary-categories': String(new Set(glossaryTerms.map(term => term.category)).size),
+  });
   writeSponsorsPage();
   writeLandscape();
   syncCertificationStats(certifications);
+  syncHomeProof();
   syncReadme(totalLessons);
   const projects = buildProjectData().projects;
   hubs.projects = projects;
@@ -2441,6 +2492,7 @@ function writeHubSitemaps(hubs, siteDir = __dirname, latest = () => '') {
     ['sitemap-practice.xml', entries('practice', hubs.practicePages, '0.6')],
     ['sitemap-interviews.xml', entries('interviews', hubs.interviewPages, '0.6')],
     ['sitemap-compare.xml', (hubs.comparePages || []).map(page => ({ loc: page.href, priority: '0.7', freq: 'monthly', lastmod: page.lastmod }))],
+    ['sitemap-credits.xml', hubs.credits ? [{ loc: hubs.credits.href, priority: '0.6', freq: 'weekly', lastmod: hubs.credits.lastmod }] : []],
   ].filter(([, urls]) => urls.length).map(([name, urls]) => {
     fs.writeFileSync(path.join(siteDir, name), urlsetXml(urls), 'utf8');
     return name;
@@ -2694,6 +2746,7 @@ function writeLlms(phases, glossaryCount, artifactCount, certifications, lessonM
   if (glossaryCount > 0) out += `- [Glossary](${SITE_ORIGIN}/glossary.html) — plain-language definitions of ${glossaryCount} terms\n`;
   out += `- [Sponsor the project](${SITE_ORIGIN}/sponsors.html) — sponsorship tiers, rules, and current sponsors from SPONSORS.md\n`;
   out += `- [AI Engineering Landscape](${SITE_ORIGIN}/landscape.html) - open and closed source AI engineering tools by category, with the data in landscape/entries\n`;
+  if (hubs.credits) out += `- [Free credits for builders](${SITE_ORIGIN}${hubs.credits.href}) - ${hubs.credits.count} free credit and perk programs for startups, open-source maintainers and researchers, each checked against the provider's page, with the data in credits/programs.json\n`;
   if (certifications && certifications.programs && certifications.programs.length) {
     out += `\n## Certification preparation\n`;
     out += `Independent, open-source practice material. Practice scores are not official exam scores and completion does not guarantee certification.\n\n`;
@@ -2761,7 +2814,7 @@ function syncReadme(lessons) {
 
 // ─── Keep marketing counts in sync (single source of truth = this build) ──
 function syncCourseFacts(facts, siteDir = __dirname) {
-  for (const name of ['index.html', 'about.html', 'catalog.html']) {
+  for (const name of ['index.html', 'about.html', 'catalog.html', 'glossary.html']) {
     const file = path.join(siteDir, name);
     if (!fs.existsSync(file)) continue;
     const before = fs.readFileSync(file, 'utf8');
@@ -2809,6 +2862,7 @@ module.exports = {
   writeLanguageSitemaps,
   canonicalCertificationUrl,
   canonicalLessonUrl,
+  certificationCatalog,
   certificationStats,
   githubSourceUrl,
   sourceRepository,

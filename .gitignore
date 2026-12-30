@@ -69,6 +69,8 @@ mlruns/
 .claude/skills/*
 !.claude/skills/claude-certification/
 !.claude/skills/mcpa-certification/
+!.claude/skills/google-certification/
+!.claude/skills/aws-certification/
 !.claude/skills/find-your-level/
 !.claude/skills/find-your-level/**
 !.claude/skills/learn-agent-skills/
@@ -101,6 +103,7 @@ site/llms.txt
 site/llms-full.txt
 site/build-meta.js
 site/certification-data.js
+site/certification-catalog.js
 site/figure-manifest.js
 site/lesson-seo.json
 site/certification-seo.json
@@ -136,6 +139,7 @@ site/practice/
 site/practice-map.json
 site/sitemap-interviews.xml
 site/sitemap-compare.xml
+site/sitemap-credits.xml
 site/compare-map.json
 site/interviews/
 site/interviews.json
@@ -146,6 +150,7 @@ site/manuals-data.js
 site/manuals.html
 site/pagefind/
 site/lesson-code/
+site/ard.json
 
 !manuals/*/capture/out/*.log
 !manuals/*/capture/gpu/out-*/*.log

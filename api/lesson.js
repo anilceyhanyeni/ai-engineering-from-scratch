@@ -1,7 +1,8 @@
 const fs = require('fs');
 const path = require('path');
+const recoveryPage = require('../lib/recovery-page');
 const { parseMd, prerenderedCode } = require('../site/lesson-markdown');
-const { representation, quality, problem } = require('../lib/agent-http');
+const { representation, prefersJson, quality, problem, pageError } = require('../lib/agent-http');
 const { lessonDocumentSeo, seoTitleFor } = require('../lib/lesson-document');
 const { cardTags, cardUrl, lessonCard } = require('../lib/og-cards');
 const { readTranslationResult: readTranslationFromSource, TRANSLATION_LANGUAGES, isIndexedLanguage, translationsOf, lessonUrl, NATIVE_NAMES, RTL_LANGUAGES, OG_LOCALES } = require('../lib/lesson-translations');
@@ -515,10 +516,6 @@ function lessonHubLinks(entry, page, lessonTerms, sheets, practice, interviews, 
   ].filter(Boolean).join('\n');
 }
 
-function errorPage(title, message) {
-  return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="robots" content="noindex"><title>${escapeHtml(title)} - AI Engineering from Scratch</title></head><body><main><h1>${escapeHtml(title)}</h1><p>${escapeHtml(message)}</p><nav aria-label="Recovery links"><ul><li><a href="/catalog.html">Course catalog</a></li><li><a href="/sitemap.xml">Sitemap</a></li><li><a href="/llms.txt">Agent curriculum index</a></li></ul></nav></main></body></html>`;
-}
-
 function send(res, method, status, body, cacheControl, type = 'text/html') {
   const payload = String(body || '');
   res.statusCode = status;
@@ -633,8 +630,12 @@ function localizedTemplate(template, lang) {
   return template.replace('<html lang="en"', `<html lang="${escapeHtml(lang)}" dir="${RTL_LANGUAGES.has(lang) ? 'rtl' : 'ltr'}"`);
 }
 
-function sendUnavailable(res, method) {
-  send(res, method, 500, errorPage('Lesson page unavailable', 'The lesson page could not be assembled. Continue from the course catalog while this page is restored.'), 'no-store');
+function sendError(req, res, status, code, title, detail) {
+  pageError(req, res, { status, code, title, detail, html: recoveryPage(title, detail), type: markdownSuffix(req) ? 'text/markdown' : undefined });
+}
+
+function sendUnavailable(req, res) {
+  sendError(req, res, 500, 'content_unavailable', 'Lesson page unavailable', 'The lesson page could not be assembled. Continue from the course catalog while this page is restored.');
 }
 
 function createHandler(options) {
@@ -648,7 +649,7 @@ function createHandler(options) {
     const method = String(req.method || 'GET').toUpperCase();
     if (method !== 'GET' && method !== 'HEAD') {
       res.setHeader('Allow', 'GET, HEAD');
-      send(res, method, 405, errorPage('Method not allowed', 'Use GET or HEAD for lesson pages.'), 'no-store');
+      sendError(req, res, 405, 'method_not_allowed', 'Method not allowed', 'Use GET or HEAD for lesson pages.');
       return;
     }
 
@@ -657,8 +658,7 @@ function createHandler(options) {
     const suffix = markdownSuffix(req);
     if (suffix) res.setHeader('X-Robots-Tag', 'noindex');
     const notFound = function (message) {
-      if (suffix) send(res, method, 404, `# Lesson not found\n\n${AGENT_DIRECTIVE_MARKDOWN}\n\n${message}\n`, 'no-store', 'text/markdown');
-      else send(res, method, 404, errorPage('Lesson not found', message), 'no-store');
+      sendError(req, res, 404, 'resource_not_found', 'Lesson not found', message);
     };
     if (!cleanRequest && !validLessonPath(queryPath)) {
       notFound('This lesson path does not exist. Use the catalog, sitemap, or agent curriculum index to continue.');
@@ -692,16 +692,31 @@ function createHandler(options) {
       const english = readEnglishMarkdown(assets, lessonPath);
       const accept = req.headers && req.headers.accept;
       const markdownRequested = suffix || representation(accept) === 'text/markdown';
+      const jsonRequested = !suffix && prefersJson(accept);
       const respond = function (markdown, servedLang, cacheControl) {
-        if (markdownRequested && markdown) {
+        if ((jsonRequested || markdownRequested) && markdown) {
           const page = pageInfo(entry, lessonPath, heading, servedLang, markdown);
+          const served = servedMarkdown(markdown, entry, lessonPath, page, contextLabel(entry.context), certificationDisclaimer(entry));
           res.setHeader('Vary', 'Accept, Accept-Encoding');
           res.setHeader('Content-Language', servedLang);
+          if (jsonRequested) {
+            send(res, method, 200, JSON.stringify({
+              path: lessonPath,
+              kind: 'lesson',
+              title: page.heading,
+              description: page.description,
+              url: page.canonical,
+              sourceUrl: entry.sourceUrl || `${SOURCE_BLOB}${lessonPath}`,
+              lang: servedLang,
+              markdown: served,
+            }) + '\n', cacheControl, 'application/json');
+            return;
+          }
           if (suffix) res.setHeader('Link', `<${page.canonical}>; rel="alternate"; type="text/html"`);
-          send(res, method, 200, servedMarkdown(markdown, entry, lessonPath, page, contextLabel(entry.context), certificationDisclaimer(entry)), cacheControl, 'text/markdown');
+          send(res, method, 200, served, cacheControl, 'text/markdown');
           return;
         }
-        if (markdownRequested && (suffix || !quality(accept, 'text/html'))) {
+        if ((markdownRequested || jsonRequested) && (suffix || !quality(accept, 'text/html'))) {
           res.setHeader('Vary', 'Accept, Accept-Encoding');
           problem({ method }, res, 406, 'representation_not_supported', 'This lesson has no Markdown source. Request text/html.');
           return;
@@ -729,9 +744,9 @@ function createHandler(options) {
           if (typeof markdown === 'string' && markdown.trim() && markdown !== english) respond(markdown, lang, result.stale ? RETRY_CACHE : TRANSLATED_CACHE);
           else respond(english, 'en', RETRY_CACHE);
         })
-        .catch(function () { sendUnavailable(res, method); });
+        .catch(function () { sendUnavailable(req, res); });
     } catch (_) {
-      sendUnavailable(res, method);
+      sendUnavailable(req, res);
     }
   };
 }

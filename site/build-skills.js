@@ -55,6 +55,8 @@ const GROUPS = [
     skills: {
       'claude-certification': { line: 'Tutor for the four independent Claude certification tracks: choose a track, learn lesson by lesson, run labs, and take practice exams.', say: ['prepare for the Claude certification', 'resume my certification'], writes: 'CLAUDE-CERTIFICATION.md' },
       'mcpa-certification': { line: 'Tutor for the Model Context Protocol Associate exam: lessons, practical labs, and practice questions with feedback.', say: ['prepare for MCPA', 'MCPA practice exam'], writes: 'MCPA-CERTIFICATION.md' },
+      'google-certification': { line: 'Choose a Google Cloud credential, find official sources, and study a published route one lesson at a time.', say: ['prepare for a Google Cloud certification', 'choose a Google Cloud certification'], writes: 'GOOGLE-CERTIFICATION.md' },
+      'aws-certification': { line: 'Choose an AWS exam edition and study the offline AWS foundations one lesson at a time.', say: ['prepare for an AWS certification', 'start the AWS foundations'], writes: 'AWS-CERTIFICATION.md' },
     },
   },
   {
@@ -207,8 +209,7 @@ function card(name, info, meta) {
             <dt>Say</dt><dd>${info.say.map((phrase) => `<q>${escape(phrase)}</q>`).join(' ')}</dd>
             <dt>Writes</dt><dd>${escape(info.writes)}</dd>
           </dl>
-          ${example}
-          <footer>
+          ${example ? example + '\n          ' : ''}<footer>
             <button type="button" class="sk-copy" data-copy="${escape(install)}" aria-label="Copy the install command for ${name}">Copy install</button>
             <a href="${GITHUB}/blob/main/skills/${name}/SKILL.md" target="_blank" rel="noopener">Read SKILL.md ↗</a>
           </footer>
@@ -260,7 +261,7 @@ function build() {
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=VT323&family=Source+Serif+4:ital,opsz,wght@0,8..60,400..700;1,8..60,400..700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261015a">
+  <link rel="stylesheet" href="style.css?v=20261208a">
   <script>
     (function () {
       var root = document.documentElement;
@@ -342,7 +343,7 @@ python3 scripts/install_skills.py .skills --type all --dry-run</code></pre>
         <a href="catalog.html">Catalog</a>
         <a href="skills.html">Skills</a>
         <a href="glossary.html">Glossary</a>
-        <a href="${GITHUB}/issues/new/choose" target="_blank" rel="noopener">Report</a>
+        <a href="${GITHUB}/issues/new?template=bug_report.yml&amp;title=%5Bbug%5D%20skills%20page%3A%20" target="_blank" rel="noopener">Report</a>
         <a href="sponsors.html">Sponsor us</a>
       </div>
     </div>
@@ -367,7 +368,7 @@ python3 scripts/install_skills.py .skills --type all --dry-run</code></pre>
       });
     })();
   </script>
-  <script src="header.js?v=20261118a" defer></script>
+  <script src="header.js?v=20261207a" defer></script>
   <script src="dither.js?v=20261013a" defer></script>
   <script src="skills-demo.js?v=20261013a" defer></script>
 </body>
