@@ -170,3 +170,8 @@ site/playground-licenses.txt
 *.pt
 *.pth
 *.safetensors
+
+data/*.parquet
+data/*.csv
+models/
+scratch/out/
